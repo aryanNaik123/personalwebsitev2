@@ -63,28 +63,42 @@ async function fetchWithRetries(url, options) {
   throw lastError;
 }
 
-// Process bookmarks data
+// Curius moved from REST to tRPC; this is the public, unauthenticated listing.
+const CURIUS_HANDLE = 'aryan-naik';
+const CURIUS_API =
+  'https://curius.app/trpc/bookmark.listByHandle?input=' +
+  encodeURIComponent(JSON.stringify({ handle: CURIUS_HANDLE, limit: 30 }));
+
+// Flatten Curius tRPC bookmarks into the shape the Bookmarks page renders
 function processBookmarks(data) {
-  const bookmarks = data.userSaved || [];
-  
+  const bookmarks = data?.result?.data?.bookmarks || [];
+
   return bookmarks.map(bookmark => {
-    // Check if the bookmark has highlights with comments
-    if (bookmark.highlights && bookmark.highlights.length > 0) {
-      // Find the first highlight with a comment
-      const highlightWithComment = bookmark.highlights.find(highlight => 
-        highlight.comment && highlight.comment.text
-      );
-      
-      if (highlightWithComment) {
-        return {
-          ...bookmark,
-          highlightedText: highlightWithComment.highlight,
-          comment: highlightWithComment.comment
-        };
+    const link = bookmark.link || {};
+    const highlights = bookmark.highlights || [];
+    const processed = {
+      id: link.id ?? bookmark.id,
+      link: link.url,
+      title: link.title,
+      snippet: link.snippet,
+      createdDate: bookmark.createdAt,
+      highlights: highlights.map(highlight => ({
+        id: highlight.id,
+        highlight: highlight.text
+      }))
+    };
+
+    // Surface the first highlight that has a top-level comment
+    for (const highlight of highlights) {
+      const comment = (highlight.comments || []).find(c => c.text && !c.parentId);
+      if (comment) {
+        processed.highlightedText = (highlight.text || '').trim();
+        processed.comment = { text: comment.text };
+        break;
       }
     }
-    
-    return bookmark;
+
+    return processed;
   });
 }
 
@@ -98,9 +112,6 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-  // Fetch real bookmarks from Curius API
-  const CURIUS_API = 'https://curius.app/api/users/2138/links?page=0';
-  
   try {
     // Try to fetch with multiple retries
     const response = await fetchWithRetries(
@@ -135,14 +146,14 @@ export default async function handler(req, res) {
     if (error.name === 'AbortError') {
       errorMessage = 'Request timeout while fetching bookmarks';
       statusCode = 504; // Match the original error for clarity
-    } else if (error.message.includes('fetch')) {
-      errorMessage = 'Network error while connecting to bookmark service';
     } else if (error.message.includes('Failed to fetch:')) {
       // Extract status code if available
       const statusMatch = error.message.match(/(\d+)/);
       if (statusMatch && statusMatch[1]) {
-        errorMessage = `API returned error status: ${statusMatch[1]}`;
+        errorMessage = `Bookmark service returned error status: ${statusMatch[1]}`;
       }
+    } else if (error.message.includes('fetch')) {
+      errorMessage = 'Network error while connecting to bookmark service';
     }
     
     // Prevent caching of error responses
