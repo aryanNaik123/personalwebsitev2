@@ -117,6 +117,10 @@ function App() {
             path="/links-26"
             element={<ExternalRedirect to="https://aryanlinks.substack.com/p/links-91926" />}
           />
+          <Route
+            path="/links-27"
+            element={<ExternalRedirect to="https://aryanlinks.substack.com/p/links-121226" />}
+          />
 
           {/* Admin Routes */}
           <Route path="/admin" element={<AdminLogin />} />
